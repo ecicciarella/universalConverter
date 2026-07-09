@@ -31,7 +31,7 @@ CATEGORIES = [
         ("OCR PDF",       "ocr"),
     ]),
     ("CONVERT TO PDF", "convert_to", [
-        ("JPG to PDF",         "jpg_to_pdf"),
+        ("Immagini to PDF",    "jpg_to_pdf"),
         ("WORD to PDF",        "word_to_pdf"),
         ("POWERPOINT to PDF",  "pptx_to_pdf"),
         ("EXCEL to PDF",       "excel_to_pdf"),

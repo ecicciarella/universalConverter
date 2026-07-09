@@ -6,6 +6,89 @@ import os
 from gui.theme import *
 
 
+class FileListFrame(tk.Frame):
+    """Reorderable file list: add/remove buttons, ↑/↓ and drag & drop to reorder."""
+
+    def __init__(self, parent, filetypes, height=8):
+        super().__init__(parent, bg=BG_MEDIUM)
+        self.filetypes = filetypes
+        self._drag_idx = None
+
+        self.listbox = tk.Listbox(self, bg=BG_DARK, fg=TEXT, font=FONT_BODY,
+                                  selectmode=tk.EXTENDED, height=height, relief=tk.FLAT,
+                                  activestyle="none", selectbackground=ACCENT,
+                                  selectforeground=WHITE)
+        self.listbox.pack(fill=tk.X, pady=(4, 8))
+        self.listbox.bind("<ButtonPress-1>", self._on_press)
+        self.listbox.bind("<B1-Motion>", self._on_motion)
+        self.listbox.bind("<ButtonRelease-1>", lambda e: setattr(self, "_drag_idx", None))
+        self.listbox.bind("<Delete>", lambda e: self.remove_selected())
+
+        btn_row = tk.Frame(self, bg=BG_MEDIUM)
+        btn_row.pack(fill=tk.X)
+        for text, cmd, color in (
+            ("+ Aggiungi", self.add_files, BG_LIGHT),
+            ("Rimuovi sel.", self.remove_selected, BG_DARK),
+            ("↑ Su", lambda: self.move(-1), BG_DARK),
+            ("↓ Giù", lambda: self.move(1), BG_DARK),
+            ("Svuota", self.clear, BG_DARK),
+        ):
+            tk.Button(btn_row, text=text, command=cmd, bg=color, fg=WHITE,
+                      activebackground=ACCENT2, activeforeground=WHITE,
+                      font=FONT_BODY, relief=tk.FLAT, padx=12, pady=6,
+                      cursor="hand2").pack(side=tk.LEFT, padx=(0, 6))
+
+    # -- public API -----------------------------------------------------
+
+    def paths(self):
+        return list(self.listbox.get(0, tk.END))
+
+    def add_files(self):
+        for p in filedialog.askopenfilenames(filetypes=self.filetypes):
+            self.listbox.insert(tk.END, p)
+
+    def remove_selected(self):
+        for i in reversed(self.listbox.curselection()):
+            self.listbox.delete(i)
+
+    def clear(self):
+        self.listbox.delete(0, tk.END)
+
+    def move(self, direction):
+        sel = list(self.listbox.curselection())
+        if not sel:
+            return
+        if direction == -1 and sel[0] == 0:
+            return
+        if direction == 1 and sel[-1] == self.listbox.size() - 1:
+            return
+        self.listbox.selection_clear(0, tk.END)
+        for i in sel[::-direction]:
+            j = i + direction
+            item = self.listbox.get(i)
+            self.listbox.delete(i)
+            self.listbox.insert(j, item)
+            self.listbox.selection_set(j)
+
+    # -- drag & drop reorder ---------------------------------------------
+
+    def _on_press(self, event):
+        self._drag_idx = self.listbox.nearest(event.y)
+
+    def _on_motion(self, event):
+        if self._drag_idx is None or self.listbox.size() == 0:
+            return "break"
+        i = self.listbox.nearest(event.y)
+        if i != self._drag_idx:
+            item = self.listbox.get(self._drag_idx)
+            self.listbox.delete(self._drag_idx)
+            self.listbox.insert(i, item)
+            self.listbox.selection_clear(0, tk.END)
+            self.listbox.selection_set(i)
+            self._drag_idx = i
+        return "break"
+
+
 class BasePanel(tk.Frame):
     title = "Operazione"
     description = ""
@@ -92,6 +175,19 @@ class BasePanel(tk.Frame):
             except Exception as exc:
                 self.after(0, lambda: on_error(exc) if on_error else messagebox.showerror("Errore", str(exc)))
         threading.Thread(target=_target, daemon=True).start()
+
+    @staticmethod
+    def _parse_pages(text):
+        """Parse '1,3,5-7' into [1, 3, 5, 6, 7]."""
+        pages = []
+        for part in text.split(","):
+            part = part.strip()
+            if "-" in part:
+                a, z = part.split("-", 1)
+                pages.extend(range(int(a), int(z) + 1))
+            elif part:
+                pages.append(int(part))
+        return pages
 
     @staticmethod
     def _pdf_types():

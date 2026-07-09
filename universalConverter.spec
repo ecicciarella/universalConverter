@@ -1,21 +1,26 @@
 # -*- mode: python ; coding: utf-8 -*-
-import os
-from PyInstaller.utils.hooks import collect_data_files, collect_submodules
+"""PyInstaller spec — works on both Windows and macOS.
 
-SP = os.path.join(os.getcwd(), 'venv', 'Lib', 'site-packages')
+Windows:  pyinstaller universalConverter.spec  → dist/UniversalPDFConverter/UniversalPDFConverter.exe
+macOS:    pyinstaller universalConverter.spec  → dist/UniversalPDFConverter.app
+"""
+import os
+import sys
+from PyInstaller.utils.hooks import collect_data_files
+
+IS_WIN = sys.platform == "win32"
+IS_MAC = sys.platform == "darwin"
 
 # Icon is kept in assets/ which is git-ignored. Falls back to None so the
 # build works for anyone cloning the repo without that folder.
-_icon_path = os.path.join(os.getcwd(), 'assets', 'icon.ico')
+_icon_file = "icon.ico" if IS_WIN else "icon.icns"
+_icon_path = os.path.join(os.getcwd(), "assets", _icon_file)
 APP_ICON = _icon_path if os.path.isfile(_icon_path) else None
 
 datas = []
 
 # reportlab — fonts and graphics data
 datas += collect_data_files('reportlab')
-
-# weasyprint — CSS user-agent stylesheet
-datas += collect_data_files('weasyprint')
 
 # pdfminer — cmap data (used by pdfplumber)
 datas += collect_data_files('pdfminer')
@@ -25,6 +30,12 @@ datas += collect_data_files('pdf2docx')
 
 # Pillow — plugin data
 datas += collect_data_files('PIL')
+
+# weasyprint — CSS user-agent stylesheet (optional dependency)
+try:
+    datas += collect_data_files('weasyprint')
+except Exception:
+    pass
 
 hidden = [
     # core
@@ -65,11 +76,6 @@ hidden = [
     'pytesseract',
     'pdf2image',
     'weasyprint',
-    # win32
-    'win32com',
-    'win32com.client',
-    'win32api',
-    'pywintypes',
     # tkinter (usually auto-detected, listed for safety)
     'tkinter',
     'tkinter.ttk',
@@ -93,6 +99,14 @@ hidden = [
     'ops',
     'ops.pdf_ops',
 ]
+
+if IS_WIN:
+    hidden += [
+        'win32com',
+        'win32com.client',
+        'win32api',
+        'pywintypes',
+    ]
 
 a = Analysis(
     ['main.py'],
@@ -132,3 +146,15 @@ coll = COLLECT(
     upx_exclude=[],
     name='UniversalPDFConverter',
 )
+
+if IS_MAC:
+    app = BUNDLE(
+        coll,
+        name='UniversalPDFConverter.app',
+        icon=APP_ICON,
+        bundle_identifier='com.enrico.universalpdfconverter',
+        info_plist={
+            'NSHighResolutionCapable': True,
+            'CFBundleShortVersionString': '1.1.0',
+        },
+    )

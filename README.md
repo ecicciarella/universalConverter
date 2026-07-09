@@ -14,7 +14,7 @@ A fully offline, cross-platform PDF toolbox with a dark-themed GUI — covering 
 |---|---|
 | **Organize PDF** | Merge, Split, Remove Pages, Extract Pages, Reorder Pages, Scan to PDF |
 | **Optimize PDF** | Compress, Repair, OCR |
-| **Convert TO PDF** | JPG → PDF, Word → PDF, PowerPoint → PDF, Excel → PDF, HTML → PDF |
+| **Convert TO PDF** | Images → PDF (multi-image merge with reordering), Word → PDF, PowerPoint → PDF, Excel → PDF, HTML → PDF |
 | **Convert FROM PDF** | PDF → JPG, PDF → Word, PDF → PowerPoint, PDF → Excel, PDF → PDF/A |
 | **Edit PDF** | Rotate, Add Page Numbers, Add Watermark, Crop, Add Text Overlay, Read Form Fields |
 | **PDF Security** | Unlock, Protect (password), Sign (image stamp), Redact (black-box), Compare |
@@ -145,7 +145,7 @@ No Python installation required. The folder is fully self-contained — copy it 
 
 ### Building the executable yourself
 
-With the virtual environment active:
+**Windows** — with the virtual environment active:
 
 ```powershell
 pip install pyinstaller
@@ -154,11 +154,22 @@ pyinstaller universalConverter.spec --clean
 
 Output will be in `dist\UniversalPDFConverter\`.
 
+**macOS** — from the project root on a Mac:
+
+```bash
+./build_macos.sh
+```
+
+Output will be `dist/UniversalPDFConverter.app`. (PyInstaller cannot cross-compile: the macOS app must be built on macOS.)
+
+**CI builds** — the GitHub Actions workflow in `.github/workflows/build.yml` builds both the Windows and macOS executables automatically. Trigger it manually from the *Actions* tab (`workflow_dispatch`) or push a tag like `v1.1.0` to also attach both zips to a GitHub Release.
+
 ---
 
 ## Usage Tips
 
-- **Merge PDF**: add files in the desired order using the list, reorder with the ↑/↓ buttons
+- **Merge PDF / Images to PDF / Scan to PDF**: add files in any order, then reorder them by dragging items in the list or with the ↑/↓ buttons before merging
+- **Images to PDF**: merges multiple images (JPG, PNG, BMP, TIFF, WEBP) into a single PDF — one page per image, transparency is handled automatically
 - **Split PDF**: set *pages per file* to `1` to extract every page as a separate PDF
 - **OCR PDF**: set the language field to match your document (e.g. `ita`, `eng`, `ita+eng`)
 - **Watermark**: opacity `0.15`–`0.3` gives a subtle result; `45°` angle is the classic diagonal

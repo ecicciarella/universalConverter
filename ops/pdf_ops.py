@@ -100,23 +100,35 @@ def reorder_pages(input_path: str, output_path: str, new_order: list) -> str:
 
 
 def images_to_pdf(image_paths: list, output_path: str) -> str:
-    """Convert one or more image files to a single PDF (scan to PDF / jpg to PDF)."""
+    """Convert one or more image files to a single PDF (one page per image)."""
+    if not image_paths:
+        raise ValueError("Nessuna immagine fornita.")
     try:
+        # img2pdf is lossless for JPEG but refuses images with alpha channel:
+        # fall back to Pillow in that case (or if img2pdf is not installed).
         import img2pdf
         with open(output_path, "wb") as f:
-            f.write(img2pdf.convert(image_paths))
+            f.write(img2pdf.convert(list(image_paths)))
         return output_path
-    except ImportError:
+    except Exception:
         pass
-    # fallback via Pillow
     from PIL import Image
     images = []
-    for p in image_paths:
-        img = Image.open(p).convert("RGB")
-        images.append(img)
-    if not images:
-        raise ValueError("Nessuna immagine fornita.")
-    images[0].save(output_path, save_all=True, append_images=images[1:])
+    try:
+        for p in image_paths:
+            with Image.open(p) as img:
+                if img.mode in ("RGBA", "LA", "P", "PA"):
+                    rgba = img.convert("RGBA")
+                    flat = Image.new("RGB", rgba.size, (255, 255, 255))
+                    flat.paste(rgba, mask=rgba.getchannel("A"))
+                    images.append(flat)
+                else:
+                    images.append(img.convert("RGB"))
+        images[0].save(output_path, save_all=True, append_images=images[1:],
+                       resolution=150.0)
+    finally:
+        for img in images:
+            img.close()
     return output_path
 
 

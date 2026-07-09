@@ -1,6 +1,6 @@
 import tkinter as tk
 from tkinter import messagebox
-from gui.panels.base_panel import BasePanel
+from gui.panels.base_panel import BasePanel, FileListFrame
 from gui.theme import *
 import ops.pdf_ops as pdf
 
@@ -40,27 +40,45 @@ class _SimpleConvertPanel(BasePanel):
         )
 
 
-class JpgToPDFPanel(_SimpleConvertPanel):
-    title = "JPG to PDF"
-    description = "Converti una o più immagini in PDF."
-    input_label = "Immagine:"
-    input_types = [("Immagini", "*.jpg *.jpeg *.png *.bmp *.tiff *.webp"), ("Tutti", "*.*")]
-    output_types = [("File PDF", "*.pdf")]
-    button_label = "Converti in PDF"
+class JpgToPDFPanel(BasePanel):
+    title = "Immagini to PDF"
+    description = ("Unisci una o più immagini (JPG, PNG, BMP, TIFF, WEBP) in un unico PDF.\n"
+                   "Ogni immagine diventa una pagina: trascina gli elementi o usa ↑/↓ per riordinarli.")
 
     def _build_body(self):
         super()._build_body()
+        b = self.body
+        self._label(b, "Immagini da unire (in ordine di pagina):").pack(anchor="w")
+
+        self.file_list = FileListFrame(b, self._image_types())
+        self.file_list.pack(fill=tk.X)
+
+        sep = tk.Frame(b, bg=BG_DARK, height=1)
+        sep.pack(fill=tk.X, pady=12)
+
+        out_row = tk.Frame(b, bg=BG_MEDIUM)
+        out_row.pack(fill=tk.X)
+        self.out_var = tk.StringVar()
+        self._file_row(out_row, "Output PDF:", self.out_var,
+                       filetypes=[("File PDF", "*.pdf")], save=True, row=0)
+
+        self._button(b, "Unisci in PDF", self._run, ACCENT).pack(pady=(16, 0), anchor="w")
+        self.status = self._status_bar(self)
 
     def _run(self):
-        inp, out = self.in_var.get(), self.out_var.get()
-        if not inp or not out:
-            messagebox.showwarning("Attenzione", "Compila tutti i campi.")
+        images = self.file_list.paths()
+        out = self.out_var.get()
+        if not images:
+            messagebox.showwarning("Attenzione", "Aggiungi almeno un'immagine.")
             return
-        self.status.set("Conversione in corso…")
+        if not out:
+            messagebox.showwarning("Attenzione", "Specifica il file PDF di output.")
+            return
+        self.status.set(f"Unione di {len(images)} immagini in corso…")
         self._run_in_thread(
-            lambda: pdf.images_to_pdf([inp], out),
+            lambda: pdf.images_to_pdf(images, out),
             on_done=lambda r: (self.status.set(f"Completato: {r}"),
-                               messagebox.showinfo("Fatto", f"Salvato:\n{r}")),
+                               messagebox.showinfo("Fatto", f"PDF creato ({len(images)} pagine):\n{r}")),
             on_error=lambda e: self.status.set(f"Errore: {e}")
         )
 
