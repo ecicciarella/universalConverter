@@ -8,6 +8,7 @@ import ops.pdf_ops as pdf
 class CompressPanel(BasePanel):
     title = "Compress PDF"
     description = "Riduci le dimensioni del file PDF."
+    op_label = "Compressione"
 
     def _build_body(self):
         super()._build_body()
@@ -26,9 +27,8 @@ class CompressPanel(BasePanel):
         if not inp or not out:
             messagebox.showwarning("Attenzione", "Compila tutti i campi.")
             return
-        self.status.set("Compressione in corso…")
         self._run_in_thread(
-            lambda: pdf.compress_pdf(inp, out),
+            lambda p: pdf.compress_pdf(inp, out, progress=p),
             on_done=lambda r: (self.status.set(f"Completato: {r}"),
                                messagebox.showinfo("Fatto", f"PDF compresso:\n{r}")),
             on_error=lambda e: self.status.set(f"Errore: {e}")
@@ -38,6 +38,7 @@ class CompressPanel(BasePanel):
 class RepairPanel(BasePanel):
     title = "Repair PDF"
     description = "Tenta di riparare un PDF corrotto o mal formattato."
+    op_label = "Riparazione"
 
     def _build_body(self):
         super()._build_body()
@@ -56,9 +57,8 @@ class RepairPanel(BasePanel):
         if not inp or not out:
             messagebox.showwarning("Attenzione", "Compila tutti i campi.")
             return
-        self.status.set("Riparazione in corso…")
         self._run_in_thread(
-            lambda: pdf.repair_pdf(inp, out),
+            lambda p: pdf.repair_pdf(inp, out, progress=p),
             on_done=lambda r: (self.status.set(f"Completato: {r}"),
                                messagebox.showinfo("Fatto", f"PDF riparato:\n{r}")),
             on_error=lambda e: self.status.set(f"Errore: {e}")
@@ -68,6 +68,7 @@ class RepairPanel(BasePanel):
 class OCRPanel(BasePanel):
     title = "OCR PDF"
     description = "Applica il riconoscimento testo (OCR) a un PDF scansionato.\nRichiede: pytesseract, pdf2image, Poppler e Tesseract nel PATH."
+    op_label = "OCR"
 
     def _build_body(self):
         super()._build_body()
@@ -91,10 +92,9 @@ class OCRPanel(BasePanel):
         if not inp or not out:
             messagebox.showwarning("Attenzione", "Compila tutti i campi.")
             return
-        self.status.set("OCR in corso (potrebbe richiedere del tempo)…")
         lang = self.lang_var.get() or "ita+eng"
         self._run_in_thread(
-            lambda: pdf.ocr_pdf(inp, out, lang),
+            lambda p: pdf.ocr_pdf(inp, out, lang, progress=p),
             on_done=lambda r: (self.status.set(f"Completato: {r}"),
                                messagebox.showinfo("Fatto", f"PDF OCR:\n{r}")),
             on_error=lambda e: self.status.set(f"Errore: {e}")

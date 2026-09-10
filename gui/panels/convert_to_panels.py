@@ -11,6 +11,7 @@ class _SimpleConvertPanel(BasePanel):
     input_types = [("Tutti", "*.*")]
     output_types = [("File PDF", "*.pdf")]
     button_label = "Converti"
+    op_label = "Conversione"
     op_func = None  # set in subclass
 
     def _build_body(self):
@@ -30,10 +31,9 @@ class _SimpleConvertPanel(BasePanel):
         if not inp or not out:
             messagebox.showwarning("Attenzione", "Compila tutti i campi.")
             return
-        self.status.set("Conversione in corso…")
         fn = self.op_func
         self._run_in_thread(
-            lambda: fn(inp, out),
+            lambda p: fn(inp, out, progress=p),
             on_done=lambda r: (self.status.set(f"Completato: {r}"),
                                messagebox.showinfo("Fatto", f"Salvato:\n{r}")),
             on_error=lambda e: self.status.set(f"Errore: {e}")
@@ -44,6 +44,7 @@ class JpgToPDFPanel(BasePanel):
     title = "Immagini to PDF"
     description = ("Unisci una o più immagini (JPG, PNG, BMP, TIFF, WEBP) in un unico PDF.\n"
                    "Ogni immagine diventa una pagina: trascina gli elementi o usa ↑/↓ per riordinarli.")
+    op_label = "Unione immagini"
 
     def _build_body(self):
         super()._build_body()
@@ -74,9 +75,8 @@ class JpgToPDFPanel(BasePanel):
         if not out:
             messagebox.showwarning("Attenzione", "Specifica il file PDF di output.")
             return
-        self.status.set(f"Unione di {len(images)} immagini in corso…")
         self._run_in_thread(
-            lambda: pdf.images_to_pdf(images, out),
+            lambda p: pdf.images_to_pdf(images, out, progress=p),
             on_done=lambda r: (self.status.set(f"Completato: {r}"),
                                messagebox.showinfo("Fatto", f"PDF creato ({len(images)} pagine):\n{r}")),
             on_error=lambda e: self.status.set(f"Errore: {e}")
@@ -90,6 +90,7 @@ class WordToPDFPanel(_SimpleConvertPanel):
     input_types = [("Word", "*.docx *.doc"), ("Tutti", "*.*")]
     output_types = [("File PDF", "*.pdf")]
     button_label = "Converti in PDF"
+    op_label = "Conversione WORD→PDF"
     op_func = staticmethod(pdf.word_to_pdf)
 
 
@@ -100,6 +101,7 @@ class PptxToPDFPanel(_SimpleConvertPanel):
     input_types = [("PowerPoint", "*.pptx *.ppt"), ("Tutti", "*.*")]
     output_types = [("File PDF", "*.pdf")]
     button_label = "Converti in PDF"
+    op_label = "Conversione POWERPOINT→PDF"
     op_func = staticmethod(pdf.pptx_to_pdf)
 
 
@@ -110,6 +112,7 @@ class ExcelToPDFPanel(_SimpleConvertPanel):
     input_types = [("Excel", "*.xlsx *.xls"), ("Tutti", "*.*")]
     output_types = [("File PDF", "*.pdf")]
     button_label = "Converti in PDF"
+    op_label = "Conversione EXCEL→PDF"
     op_func = staticmethod(pdf.excel_to_pdf)
 
 
@@ -120,4 +123,5 @@ class HtmlToPDFPanel(_SimpleConvertPanel):
     input_types = [("HTML", "*.html *.htm"), ("Tutti", "*.*")]
     output_types = [("File PDF", "*.pdf")]
     button_label = "Converti in PDF"
+    op_label = "Conversione HTML→PDF"
     op_func = staticmethod(pdf.html_to_pdf)

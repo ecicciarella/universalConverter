@@ -14,6 +14,9 @@ def _configure_ttk_styles():
         pass
     style.configure("TProgressbar", troughcolor=BG_DARK, background=ACCENT,
                     bordercolor=BG_DARK, lightcolor=ACCENT, darkcolor=ACCENT2)
+    style.configure("Status.Horizontal.TProgressbar", troughcolor=BG_MEDIUM,
+                    background=ACCENT, bordercolor=BG_MEDIUM, lightcolor=ACCENT,
+                    darkcolor=ACCENT, borderwidth=0, thickness=8)
     style.configure("TScrollbar", background=BG_MEDIUM, troughcolor=BG_DARK,
                     bordercolor=BG_DARK, arrowcolor=TEXT_DIM)
 

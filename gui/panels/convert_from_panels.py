@@ -8,6 +8,7 @@ import ops.pdf_ops as pdf
 class PDFToJpgPanel(BasePanel):
     title = "PDF to JPG"
     description = "Converti ogni pagina del PDF in un'immagine JPG.\nRichiede pdf2image e Poppler nel PATH."
+    op_label = "Conversione in JPG"
 
     def _build_body(self):
         super()._build_body()
@@ -45,9 +46,8 @@ class PDFToJpgPanel(BasePanel):
             dpi = int(self.dpi_var.get())
         except ValueError:
             dpi = 150
-        self.status.set("Conversione in corso…")
         self._run_in_thread(
-            lambda: pdf.pdf_to_images(inp, out, "JPEG", dpi),
+            lambda p: pdf.pdf_to_images(inp, out, "JPEG", dpi, progress=p),
             on_done=lambda r: (self.status.set(f"Creati {len(r)} file."),
                                messagebox.showinfo("Fatto", f"Creati {len(r)} file in:\n{out}")),
             on_error=lambda e: self.status.set(f"Errore: {e}")
@@ -57,6 +57,7 @@ class PDFToJpgPanel(BasePanel):
 class PDFToWordPanel(BasePanel):
     title = "PDF to WORD"
     description = "Converti un PDF in documento Word (.docx).\nRichiede pdf2docx."
+    op_label = "Conversione in Word"
 
     def _build_body(self):
         super()._build_body()
@@ -76,9 +77,8 @@ class PDFToWordPanel(BasePanel):
         if not inp or not out:
             messagebox.showwarning("Attenzione", "Compila tutti i campi.")
             return
-        self.status.set("Conversione in corso (può richiedere del tempo)…")
         self._run_in_thread(
-            lambda: pdf.pdf_to_word(inp, out),
+            lambda p: pdf.pdf_to_word(inp, out, progress=p),
             on_done=lambda r: (self.status.set(f"Completato: {r}"),
                                messagebox.showinfo("Fatto", f"Salvato:\n{r}")),
             on_error=lambda e: self.status.set(f"Errore: {e}")
@@ -88,6 +88,7 @@ class PDFToWordPanel(BasePanel):
 class PDFToPptxPanel(BasePanel):
     title = "PDF to POWERPOINT"
     description = "Converti ogni pagina PDF in una slide PPTX.\nRichiede pdf2image, python-pptx e Poppler."
+    op_label = "Conversione in PPTX"
 
     def _build_body(self):
         super()._build_body()
@@ -107,9 +108,8 @@ class PDFToPptxPanel(BasePanel):
         if not inp or not out:
             messagebox.showwarning("Attenzione", "Compila tutti i campi.")
             return
-        self.status.set("Conversione in corso…")
         self._run_in_thread(
-            lambda: pdf.pdf_to_pptx(inp, out),
+            lambda p: pdf.pdf_to_pptx(inp, out, progress=p),
             on_done=lambda r: (self.status.set(f"Completato: {r}"),
                                messagebox.showinfo("Fatto", f"Salvato:\n{r}")),
             on_error=lambda e: self.status.set(f"Errore: {e}")
@@ -119,6 +119,7 @@ class PDFToPptxPanel(BasePanel):
 class PDFToExcelPanel(BasePanel):
     title = "PDF to EXCEL"
     description = "Estrai tabelle e testo da un PDF in formato Excel (.xlsx).\nRichiede pdfplumber e openpyxl."
+    op_label = "Conversione in Excel"
 
     def _build_body(self):
         super()._build_body()
@@ -138,9 +139,8 @@ class PDFToExcelPanel(BasePanel):
         if not inp or not out:
             messagebox.showwarning("Attenzione", "Compila tutti i campi.")
             return
-        self.status.set("Conversione in corso…")
         self._run_in_thread(
-            lambda: pdf.pdf_to_excel(inp, out),
+            lambda p: pdf.pdf_to_excel(inp, out, progress=p),
             on_done=lambda r: (self.status.set(f"Completato: {r}"),
                                messagebox.showinfo("Fatto", f"Salvato:\n{r}")),
             on_error=lambda e: self.status.set(f"Errore: {e}")
@@ -150,6 +150,7 @@ class PDFToExcelPanel(BasePanel):
 class PDFToPdfAPanel(BasePanel):
     title = "PDF to PDF/A"
     description = "Converti un PDF in formato archiviazione PDF/A."
+    op_label = "Conversione in PDF/A"
 
     def _build_body(self):
         super()._build_body()
@@ -168,9 +169,8 @@ class PDFToPdfAPanel(BasePanel):
         if not inp or not out:
             messagebox.showwarning("Attenzione", "Compila tutti i campi.")
             return
-        self.status.set("Conversione in corso…")
         self._run_in_thread(
-            lambda: pdf.pdf_to_pdfa(inp, out),
+            lambda p: pdf.pdf_to_pdfa(inp, out, progress=p),
             on_done=lambda r: (self.status.set(f"Completato: {r}"),
                                messagebox.showinfo("Fatto", f"Salvato:\n{r}")),
             on_error=lambda e: self.status.set(f"Errore: {e}")

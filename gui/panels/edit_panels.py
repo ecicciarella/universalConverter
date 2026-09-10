@@ -8,6 +8,7 @@ import ops.pdf_ops as pdf
 class RotatePanel(BasePanel):
     title = "Rotate PDF"
     description = "Ruota le pagine di un PDF di 90°, 180° o 270°."
+    op_label = "Rotazione"
 
     def _build_body(self):
         super()._build_body()
@@ -43,19 +44,13 @@ class RotatePanel(BasePanel):
             return
         angle = int(self.angle_var.get())
         raw = self.pages_var.get().strip()
-        pages = None
-        if raw:
-            pages = []
-            for part in raw.split(","):
-                part = part.strip()
-                if "-" in part:
-                    a, z = part.split("-", 1)
-                    pages.extend(range(int(a), int(z) + 1))
-                else:
-                    pages.append(int(part))
-        self.status.set("Rotazione in corso…")
+        try:
+            pages = self._parse_pages(raw) if raw else None
+        except ValueError:
+            messagebox.showwarning("Formato", "Formato pagine non valido (es. 1,3,5-7).")
+            return
         self._run_in_thread(
-            lambda: pdf.rotate_pdf(inp, out, angle, pages),
+            lambda p: pdf.rotate_pdf(inp, out, angle, pages, progress=p),
             on_done=lambda r: (self.status.set(f"Completato: {r}"),
                                messagebox.showinfo("Fatto", f"Salvato:\n{r}")),
             on_error=lambda e: self.status.set(f"Errore: {e}")
@@ -65,6 +60,7 @@ class RotatePanel(BasePanel):
 class PageNumbersPanel(BasePanel):
     title = "Add Page Numbers"
     description = "Aggiungi numeri di pagina a un PDF."
+    op_label = "Aggiunta numeri"
 
     def _build_body(self):
         super()._build_body()
@@ -106,9 +102,8 @@ class PageNumbersPanel(BasePanel):
             fs = int(self.fs_var.get())
         except ValueError:
             start, fs = 1, 10
-        self.status.set("Aggiunta numeri in corso…")
         self._run_in_thread(
-            lambda: pdf.add_page_numbers(inp, out, pos, fs, start),
+            lambda p: pdf.add_page_numbers(inp, out, pos, fs, start, progress=p),
             on_done=lambda r: (self.status.set(f"Completato: {r}"),
                                messagebox.showinfo("Fatto", f"Salvato:\n{r}")),
             on_error=lambda e: self.status.set(f"Errore: {e}")
@@ -118,6 +113,7 @@ class PageNumbersPanel(BasePanel):
 class WatermarkPanel(BasePanel):
     title = "Add Watermark"
     description = "Aggiungi una filigrana di testo diagonale al PDF."
+    op_label = "Aggiunta filigrana"
 
     def _build_body(self):
         super()._build_body()
@@ -161,9 +157,8 @@ class WatermarkPanel(BasePanel):
         except ValueError:
             opacity, angle, fs = 0.3, 45, 48
         text = self.text_var.get() or "WATERMARK"
-        self.status.set("Aggiunta filigrana…")
         self._run_in_thread(
-            lambda: pdf.add_watermark(inp, out, text, opacity, angle, fs),
+            lambda p: pdf.add_watermark(inp, out, text, opacity, angle, fs, progress=p),
             on_done=lambda r: (self.status.set(f"Completato: {r}"),
                                messagebox.showinfo("Fatto", f"Salvato:\n{r}")),
             on_error=lambda e: self.status.set(f"Errore: {e}")
@@ -173,6 +168,7 @@ class WatermarkPanel(BasePanel):
 class CropPanel(BasePanel):
     title = "Crop PDF"
     description = "Ritaglia i margini delle pagine PDF (valori in punti, 72pt = 1 pollice)."
+    op_label = "Ritaglio"
 
     def _build_body(self):
         super()._build_body()
@@ -213,9 +209,8 @@ class CropPanel(BasePanel):
         except ValueError:
             messagebox.showwarning("Errore", "Inserisci valori numerici per i margini.")
             return
-        self.status.set("Ritaglio in corso…")
         self._run_in_thread(
-            lambda: pdf.crop_pdf(inp, out, l, bot, r, t),
+            lambda p: pdf.crop_pdf(inp, out, l, bot, r, t, progress=p),
             on_done=lambda r: (self.status.set(f"Completato: {r}"),
                                messagebox.showinfo("Fatto", f"Salvato:\n{r}")),
             on_error=lambda e: self.status.set(f"Errore: {e}")
@@ -225,6 +220,7 @@ class CropPanel(BasePanel):
 class EditPDFPanel(BasePanel):
     title = "Edit PDF"
     description = "Aggiungi testo o overlay a un PDF tramite reportlab."
+    op_label = "Modifica"
 
     def _build_body(self):
         super()._build_body()
@@ -258,10 +254,6 @@ class EditPDFPanel(BasePanel):
         self.status = self._status_bar(self)
 
     def _run(self):
-        import io
-        from pypdf import PdfReader, PdfWriter
-        from reportlab.pdfgen import canvas as rl_canvas
-
         inp, out = self.in_var.get(), self.out_var.get()
         if not inp or not out:
             messagebox.showwarning("Attenzione", "Compila tutti i campi.")
@@ -274,31 +266,8 @@ class EditPDFPanel(BasePanel):
             fs = int(self.fs_var.get())
         except ValueError:
             x, y, pg, fs = 50, 50, 0, 12
-
-        def _do():
-            reader = PdfReader(inp)
-            writer = PdfWriter()
-            for i, page in enumerate(reader.pages):
-                if i == pg:
-                    box = page.mediabox
-                    pw, ph = float(box.width), float(box.height)
-                    packet = io.BytesIO()
-                    c = rl_canvas.Canvas(packet, pagesize=(pw, ph))
-                    c.setFont("Helvetica", fs)
-                    c.setFillColorRGB(0, 0, 0)
-                    c.drawString(x, y, text)
-                    c.save()
-                    packet.seek(0)
-                    overlay = PdfReader(packet).pages[0]
-                    page.merge_page(overlay)
-                writer.add_page(page)
-            with open(out, "wb") as f:
-                writer.write(f)
-            return out
-
-        self.status.set("Modifica in corso…")
         self._run_in_thread(
-            _do,
+            lambda p: pdf.add_text_overlay(inp, out, text, pg, x, y, fs, progress=p),
             on_done=lambda r: (self.status.set(f"Completato: {r}"),
                                messagebox.showinfo("Fatto", f"Salvato:\n{r}")),
             on_error=lambda e: self.status.set(f"Errore: {e}")
@@ -308,6 +277,7 @@ class EditPDFPanel(BasePanel):
 class FormsPanel(BasePanel):
     title = "PDF Forms"
     description = "Visualizza i campi di un modulo PDF e i loro valori."
+    op_label = "Lettura campi"
 
     def _build_body(self):
         super()._build_body()
@@ -329,12 +299,6 @@ class FormsPanel(BasePanel):
         if not inp:
             messagebox.showwarning("Attenzione", "Seleziona un file PDF.")
             return
-        self.status.set("Lettura campi…")
-
-        def _do():
-            data = pdf.extract_form_data(inp)
-            return data
-
         def _show(data):
             self.txt.delete("1.0", tk.END)
             if not data:
@@ -344,4 +308,8 @@ class FormsPanel(BasePanel):
                     self.txt.insert(tk.END, f"{k}: {v}\n")
             self.status.set(f"Trovati {len(data)} campi.")
 
-        self._run_in_thread(_do, on_done=_show, on_error=lambda e: self.status.set(f"Errore: {e}"))
+        self._run_in_thread(
+            lambda p: pdf.extract_form_data(inp, progress=p),
+            on_done=_show,
+            on_error=lambda e: self.status.set(f"Errore: {e}")
+        )

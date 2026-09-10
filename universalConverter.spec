@@ -40,7 +40,8 @@ except Exception:
 hidden = [
     # core
     'pypdf',
-    'pypdf._crypt_filters',
+    'pypdf._crypt_providers',
+    'pypdf._encryption',
     'pypdf.filters',
     # reportlab
     'reportlab',

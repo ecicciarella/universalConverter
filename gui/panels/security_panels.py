@@ -8,6 +8,7 @@ import ops.pdf_ops as pdf
 class UnlockPanel(BasePanel):
     title = "Unlock PDF"
     description = "Rimuovi la password di apertura da un PDF protetto."
+    op_label = "Sblocco"
 
     def _build_body(self):
         super()._build_body()
@@ -35,9 +36,8 @@ class UnlockPanel(BasePanel):
         if not inp or not out:
             messagebox.showwarning("Attenzione", "Compila tutti i campi.")
             return
-        self.status.set("Sblocco in corso…")
         self._run_in_thread(
-            lambda: pdf.unlock_pdf(inp, out, pwd),
+            lambda p: pdf.unlock_pdf(inp, out, pwd, progress=p),
             on_done=lambda r: (self.status.set(f"Completato: {r}"),
                                messagebox.showinfo("Fatto", f"PDF sbloccato:\n{r}")),
             on_error=lambda e: (self.status.set(f"Errore: {e}"),
@@ -48,6 +48,7 @@ class UnlockPanel(BasePanel):
 class ProtectPanel(BasePanel):
     title = "Protect PDF"
     description = "Proteggi un PDF con password."
+    op_label = "Protezione"
 
     def _build_body(self):
         super()._build_body()
@@ -82,9 +83,8 @@ class ProtectPanel(BasePanel):
         if not inp or not out or not upwd:
             messagebox.showwarning("Attenzione", "Compila tutti i campi obbligatori.")
             return
-        self.status.set("Protezione in corso…")
         self._run_in_thread(
-            lambda: pdf.protect_pdf(inp, out, upwd, opwd),
+            lambda p: pdf.protect_pdf(inp, out, upwd, opwd, progress=p),
             on_done=lambda r: (self.status.set(f"Completato: {r}"),
                                messagebox.showinfo("Fatto", f"PDF protetto:\n{r}")),
             on_error=lambda e: self.status.set(f"Errore: {e}")
@@ -94,6 +94,7 @@ class ProtectPanel(BasePanel):
 class SignPanel(BasePanel):
     title = "Sign PDF"
     description = "Applica una firma visiva (immagine) su una pagina del PDF."
+    op_label = "Apposizione firma"
 
     def _build_body(self):
         super()._build_body()
@@ -138,9 +139,8 @@ class SignPanel(BasePanel):
             h  = float(self.h_var.get())
         except ValueError:
             pg, x, y, w, h = 1, 50, 50, 150, 50
-        self.status.set("Apposizione firma…")
         self._run_in_thread(
-            lambda: pdf.sign_pdf(inp, out, sig, pg, x, y, w, h),
+            lambda p: pdf.sign_pdf(inp, out, sig, pg, x, y, w, h, progress=p),
             on_done=lambda r: (self.status.set(f"Completato: {r}"),
                                messagebox.showinfo("Fatto", f"Salvato:\n{r}")),
             on_error=lambda e: self.status.set(f"Errore: {e}")
@@ -150,6 +150,7 @@ class SignPanel(BasePanel):
 class RedactPanel(BasePanel):
     title = "Redact PDF"
     description = "Oscura (nero) le occorrenze di testo nel PDF.\nRichiede pdfplumber."
+    op_label = "Oscuramento"
 
     def _build_body(self):
         super()._build_body()
@@ -175,9 +176,8 @@ class RedactPanel(BasePanel):
         if not inp or not out or not search:
             messagebox.showwarning("Attenzione", "Compila tutti i campi.")
             return
-        self.status.set("Oscuramento in corso…")
         self._run_in_thread(
-            lambda: pdf.redact_pdf(inp, out, search),
+            lambda p: pdf.redact_pdf(inp, out, search, progress=p),
             on_done=lambda r: (self.status.set(f"Completato: {r}"),
                                messagebox.showinfo("Fatto", f"PDF redatto:\n{r}")),
             on_error=lambda e: self.status.set(f"Errore: {e}")
@@ -187,6 +187,7 @@ class RedactPanel(BasePanel):
 class ComparePanel(BasePanel):
     title = "Compare PDF"
     description = "Confronta due PDF e mostra le differenze testuali pagina per pagina."
+    op_label = "Confronto"
 
     def _build_body(self):
         super()._build_body()
@@ -212,8 +213,6 @@ class ComparePanel(BasePanel):
         if not a or not b_:
             messagebox.showwarning("Attenzione", "Seleziona entrambi i file.")
             return
-        self.status.set("Confronto in corso…")
-
         def _show(result):
             self.result_box.delete("1.0", tk.END)
             self.result_box.insert(tk.END, f"Pagine PDF A: {result['pages_a']}\n")
@@ -226,7 +225,7 @@ class ComparePanel(BasePanel):
             self.status.set("Confronto completato.")
 
         self._run_in_thread(
-            lambda: pdf.compare_pdfs(a, b_),
+            lambda p: pdf.compare_pdfs(a, b_, progress=p),
             on_done=_show,
             on_error=lambda e: self.status.set(f"Errore: {e}")
         )

@@ -12,6 +12,7 @@ import ops.pdf_ops as pdf
 class MergePanel(BasePanel):
     title = "Merge PDF"
     description = "Unisci più file PDF in un unico documento.\nTrascina gli elementi o usa ↑/↓ per riordinarli."
+    op_label = "Unione"
 
     def _build_body(self):
         super()._build_body()
@@ -42,9 +43,8 @@ class MergePanel(BasePanel):
         if not out:
             messagebox.showwarning("Attenzione", "Specifica il file di output.")
             return
-        self.status.set("Unione in corso…")
         self._run_in_thread(
-            lambda: pdf.merge_pdfs(paths, out),
+            lambda p: pdf.merge_pdfs(paths, out, progress=p),
             on_done=lambda r: (self.status.set(f"Completato: {r}"),
                                messagebox.showinfo("Fatto", f"PDF unito:\n{r}")),
             on_error=lambda e: self.status.set(f"Errore: {e}")
@@ -58,6 +58,7 @@ class MergePanel(BasePanel):
 class SplitPanel(BasePanel):
     title = "Split PDF"
     description = "Dividi un PDF in più file."
+    op_label = "Divisione"
 
     def _build_body(self):
         super()._build_body()
@@ -98,9 +99,8 @@ class SplitPanel(BasePanel):
         if not inp or not out:
             messagebox.showwarning("Attenzione", "Compila tutti i campi.")
             return
-        self.status.set("Divisione in corso…")
         self._run_in_thread(
-            lambda: pdf.split_pdf(inp, out, ppf),
+            lambda p: pdf.split_pdf(inp, out, ppf, progress=p),
             on_done=lambda r: (self.status.set(f"Creati {len(r)} file."),
                                messagebox.showinfo("Fatto", f"Creati {len(r)} file in:\n{out}")),
             on_error=lambda e: self.status.set(f"Errore: {e}")
@@ -114,6 +114,7 @@ class SplitPanel(BasePanel):
 class RemovePagesPanel(BasePanel):
     title = "Remove Pages"
     description = "Rimuovi pagine specifiche da un PDF."
+    op_label = "Rimozione pagine"
 
     def _build_body(self):
         super()._build_body()
@@ -144,9 +145,8 @@ class RemovePagesPanel(BasePanel):
         except ValueError:
             messagebox.showwarning("Formato", "Formato pagine non valido (es. 1,3,5-7).")
             return
-        self.status.set("Rimozione in corso…")
         self._run_in_thread(
-            lambda: pdf.remove_pages(inp, out, pages),
+            lambda p: pdf.remove_pages(inp, out, pages, progress=p),
             on_done=lambda r: (self.status.set(f"Completato: {r}"),
                                messagebox.showinfo("Fatto", f"Salvato:\n{r}")),
             on_error=lambda e: self.status.set(f"Errore: {e}")
@@ -160,6 +160,7 @@ class RemovePagesPanel(BasePanel):
 class ExtractPagesPanel(BasePanel):
     title = "Extract Pages"
     description = "Estrai pagine selezionate in un nuovo PDF."
+    op_label = "Estrazione pagine"
 
     def _build_body(self):
         super()._build_body()
@@ -190,9 +191,8 @@ class ExtractPagesPanel(BasePanel):
         except ValueError:
             messagebox.showwarning("Formato", "Formato pagine non valido.")
             return
-        self.status.set("Estrazione in corso…")
         self._run_in_thread(
-            lambda: pdf.extract_pages(inp, out, pages),
+            lambda p: pdf.extract_pages(inp, out, pages, progress=p),
             on_done=lambda r: (self.status.set(f"Completato: {r}"),
                                messagebox.showinfo("Fatto", f"Salvato:\n{r}")),
             on_error=lambda e: self.status.set(f"Errore: {e}")
@@ -206,6 +206,7 @@ class ExtractPagesPanel(BasePanel):
 class OrganizePagesPanel(BasePanel):
     title = "Organize PDF"
     description = "Riordina le pagine di un PDF."
+    op_label = "Riordinamento"
 
     def _build_body(self):
         super()._build_body()
@@ -236,9 +237,8 @@ class OrganizePagesPanel(BasePanel):
         except ValueError:
             messagebox.showwarning("Formato", "Inserisci numeri separati da virgola.")
             return
-        self.status.set("Riordinamento in corso…")
         self._run_in_thread(
-            lambda: pdf.reorder_pages(inp, out, order),
+            lambda p: pdf.reorder_pages(inp, out, order, progress=p),
             on_done=lambda r: (self.status.set(f"Completato: {r}"),
                                messagebox.showinfo("Fatto", f"Salvato:\n{r}")),
             on_error=lambda e: self.status.set(f"Errore: {e}")
@@ -252,6 +252,7 @@ class OrganizePagesPanel(BasePanel):
 class ScanToPDFPanel(BasePanel):
     title = "Scan to PDF"
     description = "Converti immagini scansionate in un PDF.\nTrascina gli elementi o usa ↑/↓ per riordinarli."
+    op_label = "Creazione PDF"
 
     def _build_body(self):
         super()._build_body()
@@ -278,9 +279,8 @@ class ScanToPDFPanel(BasePanel):
         if not images or not out:
             messagebox.showwarning("Attenzione", "Aggiungi immagini e specifica l'output.")
             return
-        self.status.set("Conversione in corso…")
         self._run_in_thread(
-            lambda: pdf.images_to_pdf(images, out),
+            lambda p: pdf.images_to_pdf(images, out, progress=p),
             on_done=lambda r: (self.status.set(f"Completato: {r}"),
                                messagebox.showinfo("Fatto", f"PDF creato:\n{r}")),
             on_error=lambda e: self.status.set(f"Errore: {e}")

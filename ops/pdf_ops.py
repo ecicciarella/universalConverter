@@ -1,9 +1,20 @@
-"""Core PDF operations using pypdf and reportlab."""
+"""Core PDF operations using pypdf and reportlab.
+
+Every long-running operation accepts an optional ``progress`` callback, invoked as
+``progress(fraction, detail)`` with *fraction* in 0..1 and *detail* a short Italian
+description of the current step. It is always optional: the functions are usable
+as a plain library without a GUI attached.
+"""
 import os
 import io
 import shutil
 import tempfile
 from pathlib import Path
+
+
+# Fraction of the progress bar spent processing pages; the remainder covers the
+# final write, which is far from instantaneous on large documents.
+_WORK_SHARE = 0.92
 
 
 # ---------------------------------------------------------------------------
@@ -27,95 +38,136 @@ def _load_reportlab():
         raise ImportError("reportlab non installato. Esegui: pip install reportlab")
 
 
+def _progress_cb(progress):
+    """Normalize the optional progress callback into something always callable."""
+    if progress is None:
+        return lambda fraction, detail="": None
+    return progress
+
+
+def _write_pdf(writer, output_path, report):
+    """Write the assembled PDF, reporting the final slice of progress."""
+    report(_WORK_SHARE, "Scrittura del file di output…")
+    with open(output_path, "wb") as f:
+        writer.write(f)
+    report(1.0, "Completato")
+
+
+def _page_count(path):
+    """Best-effort page count, used only to make progress messages more useful."""
+    try:
+        PdfReader, _ = _load_pypdf()
+        return len(PdfReader(path).pages)
+    except Exception:
+        return 0
+
+
 # ---------------------------------------------------------------------------
 # ORGANIZE
 # ---------------------------------------------------------------------------
 
-def merge_pdfs(input_paths: list, output_path: str) -> str:
+def merge_pdfs(input_paths: list, output_path: str, progress=None) -> str:
+    report = _progress_cb(progress)
     PdfReader, PdfWriter = _load_pypdf()
     writer = PdfWriter()
-    for path in input_paths:
+    total = len(input_paths) or 1
+    for i, path in enumerate(input_paths):
+        report(_WORK_SHARE * i / total, f"File {i + 1} di {total}: {Path(path).name}")
         reader = PdfReader(path)
         for page in reader.pages:
             writer.add_page(page)
-    with open(output_path, "wb") as f:
-        writer.write(f)
+    _write_pdf(writer, output_path, report)
     return output_path
 
 
-def split_pdf(input_path: str, output_dir: str, pages_per_file: int = 1) -> list:
+def split_pdf(input_path: str, output_dir: str, pages_per_file: int = 1, progress=None) -> list:
+    report = _progress_cb(progress)
     PdfReader, PdfWriter = _load_pypdf()
     reader = PdfReader(input_path)
     total = len(reader.pages)
     stem = Path(input_path).stem
     outputs = []
-    for start in range(0, total, pages_per_file):
+    starts = list(range(0, total, pages_per_file))
+    for n, start in enumerate(starts):
         writer = PdfWriter()
-        chunk = reader.pages[start:start + pages_per_file]
-        for page in chunk:
+        for page in reader.pages[start:start + pages_per_file]:
             writer.add_page(page)
-        out = os.path.join(output_dir, f"{stem}_part{start // pages_per_file + 1}.pdf")
+        out = os.path.join(output_dir, f"{stem}_part{n + 1}.pdf")
         with open(out, "wb") as f:
             writer.write(f)
         outputs.append(out)
+        report((n + 1) / len(starts), f"Creato file {n + 1} di {len(starts)}")
     return outputs
 
 
-def remove_pages(input_path: str, output_path: str, pages_to_remove: list) -> str:
+def remove_pages(input_path: str, output_path: str, pages_to_remove: list, progress=None) -> str:
     """pages_to_remove: 1-based page numbers."""
+    report = _progress_cb(progress)
     PdfReader, PdfWriter = _load_pypdf()
     reader = PdfReader(input_path)
     writer = PdfWriter()
     remove_set = set(p - 1 for p in pages_to_remove)
+    total = len(reader.pages) or 1
     for i, page in enumerate(reader.pages):
         if i not in remove_set:
             writer.add_page(page)
-    with open(output_path, "wb") as f:
-        writer.write(f)
+        report(_WORK_SHARE * (i + 1) / total, f"Pagina {i + 1} di {total}")
+    _write_pdf(writer, output_path, report)
     return output_path
 
 
-def extract_pages(input_path: str, output_path: str, pages_to_extract: list) -> str:
+def extract_pages(input_path: str, output_path: str, pages_to_extract: list, progress=None) -> str:
     """pages_to_extract: 1-based page numbers."""
+    report = _progress_cb(progress)
     PdfReader, PdfWriter = _load_pypdf()
     reader = PdfReader(input_path)
     writer = PdfWriter()
-    for p in pages_to_extract:
+    total = len(pages_to_extract) or 1
+    for i, p in enumerate(pages_to_extract):
         writer.add_page(reader.pages[p - 1])
-    with open(output_path, "wb") as f:
-        writer.write(f)
+        report(_WORK_SHARE * (i + 1) / total, f"Pagina {p} ({i + 1} di {total})")
+    _write_pdf(writer, output_path, report)
     return output_path
 
 
-def reorder_pages(input_path: str, output_path: str, new_order: list) -> str:
+def reorder_pages(input_path: str, output_path: str, new_order: list, progress=None) -> str:
     """new_order: list of 1-based page numbers in the desired order."""
+    report = _progress_cb(progress)
     PdfReader, PdfWriter = _load_pypdf()
     reader = PdfReader(input_path)
     writer = PdfWriter()
-    for p in new_order:
+    total = len(new_order) or 1
+    for i, p in enumerate(new_order):
         writer.add_page(reader.pages[p - 1])
-    with open(output_path, "wb") as f:
-        writer.write(f)
+        report(_WORK_SHARE * (i + 1) / total, f"Pagina {p} in posizione {i + 1} di {total}")
+    _write_pdf(writer, output_path, report)
     return output_path
 
 
-def images_to_pdf(image_paths: list, output_path: str) -> str:
+def images_to_pdf(image_paths: list, output_path: str, progress=None) -> str:
     """Convert one or more image files to a single PDF (one page per image)."""
+    report = _progress_cb(progress)
     if not image_paths:
         raise ValueError("Nessuna immagine fornita.")
+    total = len(image_paths)
     try:
         # img2pdf is lossless for JPEG but refuses images with alpha channel:
         # fall back to Pillow in that case (or if img2pdf is not installed).
         import img2pdf
+        report(0.15, f"Unione di {total} immagini…")
+        data = img2pdf.convert(list(image_paths))
+        report(_WORK_SHARE, "Scrittura del file di output…")
         with open(output_path, "wb") as f:
-            f.write(img2pdf.convert(list(image_paths)))
+            f.write(data)
+        report(1.0, "Completato")
         return output_path
     except Exception:
         pass
     from PIL import Image
     images = []
     try:
-        for p in image_paths:
+        for i, p in enumerate(image_paths):
+            report(_WORK_SHARE * i / total, f"Immagine {i + 1} di {total}: {Path(p).name}")
             with Image.open(p) as img:
                 if img.mode in ("RGBA", "LA", "P", "PA"):
                     rgba = img.convert("RGBA")
@@ -124,8 +176,10 @@ def images_to_pdf(image_paths: list, output_path: str) -> str:
                     images.append(flat)
                 else:
                     images.append(img.convert("RGB"))
+        report(_WORK_SHARE, "Scrittura del file di output…")
         images[0].save(output_path, save_all=True, append_images=images[1:],
                        resolution=150.0)
+        report(1.0, "Completato")
     finally:
         for img in images:
             img.close()
@@ -136,31 +190,38 @@ def images_to_pdf(image_paths: list, output_path: str) -> str:
 # OPTIMIZE
 # ---------------------------------------------------------------------------
 
-def compress_pdf(input_path: str, output_path: str) -> str:
+def compress_pdf(input_path: str, output_path: str, progress=None) -> str:
+    report = _progress_cb(progress)
     PdfReader, PdfWriter = _load_pypdf()
     reader = PdfReader(input_path)
     writer = PdfWriter()
-    for page in reader.pages:
-        page.compress_content_streams()
-        writer.add_page(page)
-    with open(output_path, "wb") as f:
-        writer.write(f)
+    total = len(reader.pages) or 1
+    for i, page in enumerate(reader.pages):
+        # pypdf requires the page to already belong to the writer before its
+        # content streams can be recompressed.
+        writer.add_page(page).compress_content_streams()
+        report(_WORK_SHARE * (i + 1) / total, f"Pagina {i + 1} di {total} compressa")
+    _write_pdf(writer, output_path, report)
     return output_path
 
 
-def repair_pdf(input_path: str, output_path: str) -> str:
+def repair_pdf(input_path: str, output_path: str, progress=None) -> str:
     """Basic repair: read and rewrite via pypdf (fixes many structural issues)."""
+    report = _progress_cb(progress)
     PdfReader, PdfWriter = _load_pypdf()
+    report(0.02, "Lettura del PDF danneggiato…")
     reader = PdfReader(input_path, strict=False)
     writer = PdfWriter()
-    for page in reader.pages:
+    total = len(reader.pages) or 1
+    for i, page in enumerate(reader.pages):
         writer.add_page(page)
-    with open(output_path, "wb") as f:
-        writer.write(f)
+        report(_WORK_SHARE * (i + 1) / total, f"Pagina {i + 1} di {total} recuperata")
+    _write_pdf(writer, output_path, report)
     return output_path
 
 
-def ocr_pdf(input_path: str, output_path: str, lang: str = "ita+eng") -> str:
+def ocr_pdf(input_path: str, output_path: str, lang: str = "ita+eng", progress=None) -> str:
+    report = _progress_cb(progress)
     try:
         from pdf2image import convert_from_path
         import pytesseract
@@ -170,17 +231,22 @@ def ocr_pdf(input_path: str, output_path: str, lang: str = "ita+eng") -> str:
     except ImportError as e:
         raise ImportError(f"Dipendenza mancante per OCR: {e}")
 
+    report(0.02, "Rendering delle pagine…")
     pages = convert_from_path(input_path, dpi=200)
+    total = len(pages) or 1
     pdf_pages = []
     tmpdir = tempfile.mkdtemp()
     try:
         for i, page_img in enumerate(pages):
+            report(0.25 + 0.65 * i / total, f"OCR pagina {i + 1} di {total} ({lang})")
             pdf_bytes = pytesseract.image_to_pdf_or_hocr(page_img, extension="pdf", lang=lang)
             p = os.path.join(tmpdir, f"page_{i}.pdf")
             with open(p, "wb") as f:
                 f.write(pdf_bytes)
             pdf_pages.append(p)
+        report(0.92, "Unione delle pagine…")
         merge_pdfs(pdf_pages, output_path)
+        report(1.0, "Completato")
     finally:
         shutil.rmtree(tmpdir, ignore_errors=True)
     return output_path
@@ -190,26 +256,34 @@ def ocr_pdf(input_path: str, output_path: str, lang: str = "ita+eng") -> str:
 # CONVERT TO PDF
 # ---------------------------------------------------------------------------
 
-def word_to_pdf(input_path: str, output_path: str) -> str:
+def word_to_pdf(input_path: str, output_path: str, progress=None) -> str:
+    report = _progress_cb(progress)
     try:
         import win32com.client
+        report(0.15, "Avvio di Microsoft Word…")
         word = win32com.client.Dispatch("Word.Application")
         word.Visible = False
+        report(0.35, f"Apertura di {Path(input_path).name}…")
         doc = word.Documents.Open(os.path.abspath(input_path))
+        report(0.55, "Esportazione in PDF…")
         doc.SaveAs(os.path.abspath(output_path), FileFormat=17)
         doc.Close()
         word.Quit()
+        report(1.0, "Completato")
         return output_path
     except ImportError:
         pass
     # fallback: python-docx → reportlab (plain text)
     from docx import Document as DocxDocument
     canvas_mod, A4 = _load_reportlab()
+    report(0.05, "Lettura del documento…")
     doc = DocxDocument(input_path)
+    paragraphs = doc.paragraphs
+    total = len(paragraphs) or 1
     c = canvas_mod.Canvas(output_path, pagesize=A4)
     width, height = A4
     y = height - 50
-    for para in doc.paragraphs:
+    for i, para in enumerate(paragraphs):
         text = para.text
         if not text.strip():
             y -= 14
@@ -220,19 +294,27 @@ def word_to_pdf(input_path: str, output_path: str) -> str:
         if y < 50:
             c.showPage()
             y = height - 50
+        report(_WORK_SHARE * (i + 1) / total, f"Paragrafo {i + 1} di {total}")
+    report(_WORK_SHARE, "Scrittura del file di output…")
     c.save()
+    report(1.0, "Completato")
     return output_path
 
 
-def pptx_to_pdf(input_path: str, output_path: str) -> str:
+def pptx_to_pdf(input_path: str, output_path: str, progress=None) -> str:
+    report = _progress_cb(progress)
     try:
         import win32com.client
+        report(0.15, "Avvio di Microsoft PowerPoint…")
         pp = win32com.client.Dispatch("PowerPoint.Application")
         pp.Visible = True
+        report(0.35, f"Apertura di {Path(input_path).name}…")
         prs = pp.Presentations.Open(os.path.abspath(input_path))
+        report(0.55, "Esportazione in PDF…")
         prs.SaveAs(os.path.abspath(output_path), 32)  # 32 = ppSaveAsPDF
         prs.Close()
         pp.Quit()
+        report(1.0, "Completato")
         return output_path
     except ImportError:
         raise ImportError(
@@ -241,15 +323,20 @@ def pptx_to_pdf(input_path: str, output_path: str) -> str:
         )
 
 
-def excel_to_pdf(input_path: str, output_path: str) -> str:
+def excel_to_pdf(input_path: str, output_path: str, progress=None) -> str:
+    report = _progress_cb(progress)
     try:
         import win32com.client
+        report(0.15, "Avvio di Microsoft Excel…")
         xl = win32com.client.Dispatch("Excel.Application")
         xl.Visible = False
+        report(0.35, f"Apertura di {Path(input_path).name}…")
         wb = xl.Workbooks.Open(os.path.abspath(input_path))
+        report(0.55, "Esportazione in PDF…")
         wb.ExportAsFixedFormat(0, os.path.abspath(output_path))
         wb.Close(False)
         xl.Quit()
+        report(1.0, "Completato")
         return output_path
     except ImportError:
         raise ImportError(
@@ -258,16 +345,21 @@ def excel_to_pdf(input_path: str, output_path: str) -> str:
         )
 
 
-def html_to_pdf(input_path: str, output_path: str) -> str:
+def html_to_pdf(input_path: str, output_path: str, progress=None) -> str:
+    report = _progress_cb(progress)
     try:
         import weasyprint
+        report(0.20, "Rendering della pagina (weasyprint)…")
         weasyprint.HTML(filename=input_path).write_pdf(output_path)
+        report(1.0, "Completato")
         return output_path
     except ImportError:
         pass
     try:
         import pdfkit
+        report(0.20, "Rendering della pagina (pdfkit)…")
         pdfkit.from_file(input_path, output_path)
+        report(1.0, "Completato")
         return output_path
     except ImportError:
         raise ImportError(
@@ -280,34 +372,56 @@ def html_to_pdf(input_path: str, output_path: str) -> str:
 # CONVERT FROM PDF
 # ---------------------------------------------------------------------------
 
-def pdf_to_images(input_path: str, output_dir: str, fmt: str = "JPEG", dpi: int = 150) -> list:
+def pdf_to_images(input_path: str, output_dir: str, fmt: str = "JPEG",
+                  dpi: int = 150, progress=None) -> list:
+    report = _progress_cb(progress)
     try:
         from pdf2image import convert_from_path
     except ImportError:
         raise ImportError("pdf2image non installato. Esegui: pip install pdf2image\nRichiede anche Poppler nel PATH.")
+    report(0.02, f"Rendering delle pagine a {dpi} DPI…")
     pages = convert_from_path(input_path, dpi=dpi)
     stem = Path(input_path).stem
     ext = "jpg" if fmt.upper() == "JPEG" else fmt.lower()
+    total = len(pages) or 1
     outputs = []
     for i, img in enumerate(pages):
         out = os.path.join(output_dir, f"{stem}_page{i + 1}.{ext}")
         img.save(out, fmt)
         outputs.append(out)
+        report(0.35 + 0.65 * (i + 1) / total, f"Salvata pagina {i + 1} di {total}")
+    report(1.0, "Completato")
     return outputs
 
 
-def pdf_to_word(input_path: str, output_path: str) -> str:
+def pdf_to_word(input_path: str, output_path: str, progress=None) -> str:
+    report = _progress_cb(progress)
     try:
         from pdf2docx import Converter
-        cv = Converter(input_path)
-        cv.convert(output_path, start=0, end=None)
-        cv.close()
-        return output_path
     except ImportError:
         raise ImportError("pdf2docx non installato. Esegui: pip install pdf2docx")
+    n = _page_count(input_path)
+    pages_note = f" ({n} pagine)" if n else ""
+    cv = Converter(input_path)
+    try:
+        # Splitting parse/make_docx gives two honest progress phases; older
+        # pdf2docx releases only expose convert(), so fall back to that.
+        if hasattr(cv, "parse") and hasattr(cv, "make_docx"):
+            report(0.05, f"Analisi del layout{pages_note}…")
+            cv.parse()
+            report(0.65, "Creazione del documento Word…")
+            cv.make_docx(output_path)
+        else:
+            report(0.05, f"Conversione in corso{pages_note}…")
+            cv.convert(output_path, start=0, end=None)
+    finally:
+        cv.close()
+    report(1.0, "Completato")
+    return output_path
 
 
-def pdf_to_excel(input_path: str, output_path: str) -> str:
+def pdf_to_excel(input_path: str, output_path: str, progress=None) -> str:
+    report = _progress_cb(progress)
     try:
         import pdfplumber
         import openpyxl
@@ -315,7 +429,9 @@ def pdf_to_excel(input_path: str, output_path: str) -> str:
         raise ImportError("pdfplumber/openpyxl non installati. Esegui: pip install pdfplumber openpyxl")
     wb = openpyxl.Workbook()
     with pdfplumber.open(input_path) as pdf:
+        total = len(pdf.pages) or 1
         for page_num, page in enumerate(pdf.pages):
+            report(_WORK_SHARE * page_num / total, f"Estrazione pagina {page_num + 1} di {total}")
             ws = wb.create_sheet(title=f"Page{page_num + 1}")
             tables = page.extract_tables()
             if tables:
@@ -328,45 +444,55 @@ def pdf_to_excel(input_path: str, output_path: str) -> str:
                     ws.append([line])
     if "Sheet" in wb.sheetnames:
         del wb["Sheet"]
+    report(_WORK_SHARE, "Scrittura del file di output…")
     wb.save(output_path)
+    report(1.0, "Completato")
     return output_path
 
 
-def pdf_to_pdfa(input_path: str, output_path: str) -> str:
+def pdf_to_pdfa(input_path: str, output_path: str, progress=None) -> str:
     """Basic PDF/A-1b conversion (metadata tagging via pypdf + reportlab)."""
+    report = _progress_cb(progress)
     PdfReader, PdfWriter = _load_pypdf()
     reader = PdfReader(input_path)
     writer = PdfWriter()
-    for page in reader.pages:
+    total = len(reader.pages) or 1
+    for i, page in enumerate(reader.pages):
         writer.add_page(page)
+        report(_WORK_SHARE * (i + 1) / total, f"Pagina {i + 1} di {total}")
     writer.add_metadata({
         "/Title": Path(input_path).stem,
         "/Creator": "Universal PDF Converter",
     })
-    with open(output_path, "wb") as f:
-        writer.write(f)
+    _write_pdf(writer, output_path, report)
     return output_path
 
 
-def pdf_to_pptx(input_path: str, output_path: str) -> str:
+def pdf_to_pptx(input_path: str, output_path: str, progress=None) -> str:
     """Convert each PDF page to an image slide in PPTX."""
+    report = _progress_cb(progress)
     try:
         from pdf2image import convert_from_path
         from pptx import Presentation
         from pptx.util import Inches, Pt
     except ImportError:
         raise ImportError("Richiede: pip install pdf2image python-pptx\nE Poppler nel PATH.")
+    report(0.02, "Rendering delle pagine…")
     pages = convert_from_path(input_path, dpi=150)
     prs = Presentation()
     blank_layout = prs.slide_layouts[6]
+    total = len(pages) or 1
     tmpdir = tempfile.mkdtemp()
     try:
         for i, img in enumerate(pages):
+            report(0.30 + 0.62 * i / total, f"Slide {i + 1} di {total}")
             img_path = os.path.join(tmpdir, f"slide_{i}.jpg")
             img.save(img_path, "JPEG")
             slide = prs.slides.add_slide(blank_layout)
             slide.shapes.add_picture(img_path, 0, 0, prs.slide_width, prs.slide_height)
+        report(_WORK_SHARE, "Scrittura del file di output…")
         prs.save(output_path)
+        report(1.0, "Completato")
     finally:
         shutil.rmtree(tmpdir, ignore_errors=True)
     return output_path
@@ -376,29 +502,35 @@ def pdf_to_pptx(input_path: str, output_path: str) -> str:
 # EDIT
 # ---------------------------------------------------------------------------
 
-def rotate_pdf(input_path: str, output_path: str, angle: int, pages: list = None) -> str:
+def rotate_pdf(input_path: str, output_path: str, angle: int,
+               pages: list = None, progress=None) -> str:
     """angle: 90, 180, 270. pages: 1-based list or None for all."""
+    report = _progress_cb(progress)
     PdfReader, PdfWriter = _load_pypdf()
     reader = PdfReader(input_path)
     writer = PdfWriter()
     target = set(p - 1 for p in pages) if pages else None
+    total = len(reader.pages) or 1
     for i, page in enumerate(reader.pages):
         if target is None or i in target:
             page.rotate(angle)
         writer.add_page(page)
-    with open(output_path, "wb") as f:
-        writer.write(f)
+        report(_WORK_SHARE * (i + 1) / total, f"Pagina {i + 1} di {total}")
+    _write_pdf(writer, output_path, report)
     return output_path
 
 
 def add_page_numbers(input_path: str, output_path: str,
                      position: str = "bottom-center",
                      font_size: int = 10,
-                     start_num: int = 1) -> str:
+                     start_num: int = 1,
+                     progress=None) -> str:
+    report = _progress_cb(progress)
     PdfReader, PdfWriter = _load_pypdf()
     canvas_mod, _ = _load_reportlab()
     reader = PdfReader(input_path)
     writer = PdfWriter()
+    total = len(reader.pages) or 1
 
     for i, page in enumerate(reader.pages):
         box = page.mediabox
@@ -421,9 +553,9 @@ def add_page_numbers(input_path: str, output_path: str,
         overlay_reader = PdfReader(packet)
         page.merge_page(overlay_reader.pages[0])
         writer.add_page(page)
+        report(_WORK_SHARE * (i + 1) / total, f"Numerata pagina {i + 1} di {total}")
 
-    with open(output_path, "wb") as f:
-        writer.write(f)
+    _write_pdf(writer, output_path, report)
     return output_path
 
 
@@ -431,7 +563,9 @@ def add_watermark(input_path: str, output_path: str,
                   text: str = "CONFIDENTIAL",
                   opacity: float = 0.3,
                   angle: float = 45,
-                  font_size: int = 48) -> str:
+                  font_size: int = 48,
+                  progress=None) -> str:
+    report = _progress_cb(progress)
     PdfReader, PdfWriter = _load_pypdf()
     canvas_mod, _ = _load_reportlab()
     from reportlab.lib.colors import Color
@@ -440,6 +574,7 @@ def add_watermark(input_path: str, output_path: str,
     writer = PdfWriter()
 
     # Build watermark page using first page dimensions
+    report(0.02, "Creazione della filigrana…")
     first = reader.pages[0]
     box = first.mediabox
     w, h = float(box.width), float(box.height)
@@ -456,37 +591,72 @@ def add_watermark(input_path: str, output_path: str,
     packet.seek(0)
     wm_page = PdfReader(packet).pages[0]
 
-    for page in reader.pages:
+    total = len(reader.pages) or 1
+    for i, page in enumerate(reader.pages):
         page.merge_page(wm_page)
         writer.add_page(page)
+        report(_WORK_SHARE * (i + 1) / total, f"Filigrana su pagina {i + 1} di {total}")
 
-    with open(output_path, "wb") as f:
-        writer.write(f)
+    _write_pdf(writer, output_path, report)
     return output_path
 
 
 def crop_pdf(input_path: str, output_path: str,
-             left: float, bottom: float, right: float, top: float) -> str:
+             left: float, bottom: float, right: float, top: float,
+             progress=None) -> str:
     """Crop in points (1 inch = 72 pts). Values from page edges."""
+    report = _progress_cb(progress)
     PdfReader, PdfWriter = _load_pypdf()
     reader = PdfReader(input_path)
     writer = PdfWriter()
-    for page in reader.pages:
+    total = len(reader.pages) or 1
+    for i, page in enumerate(reader.pages):
         box = page.mediabox
         pw = float(box.width)
         ph = float(box.height)
         page.mediabox.lower_left  = (left, bottom)
         page.mediabox.upper_right = (pw - right, ph - top)
         writer.add_page(page)
-    with open(output_path, "wb") as f:
-        writer.write(f)
+        report(_WORK_SHARE * (i + 1) / total, f"Ritagliata pagina {i + 1} di {total}")
+    _write_pdf(writer, output_path, report)
     return output_path
 
 
-def extract_form_data(input_path: str) -> dict:
+def add_text_overlay(input_path: str, output_path: str, text: str,
+                     page_index: int = 0, x: float = 50, y: float = 50,
+                     font_size: int = 12, progress=None) -> str:
+    """Stamp a line of text onto one page (1-based page_index + 1 in the UI)."""
+    report = _progress_cb(progress)
+    PdfReader, PdfWriter = _load_pypdf()
+    canvas_mod, _ = _load_reportlab()
+    reader = PdfReader(input_path)
+    writer = PdfWriter()
+    total = len(reader.pages) or 1
+    for i, page in enumerate(reader.pages):
+        if i == page_index:
+            box = page.mediabox
+            pw, ph = float(box.width), float(box.height)
+            packet = io.BytesIO()
+            c = canvas_mod.Canvas(packet, pagesize=(pw, ph))
+            c.setFont("Helvetica", font_size)
+            c.setFillColorRGB(0, 0, 0)
+            c.drawString(x, y, text)
+            c.save()
+            packet.seek(0)
+            page.merge_page(PdfReader(packet).pages[0])
+        writer.add_page(page)
+        report(_WORK_SHARE * (i + 1) / total, f"Pagina {i + 1} di {total}")
+    _write_pdf(writer, output_path, report)
+    return output_path
+
+
+def extract_form_data(input_path: str, progress=None) -> dict:
+    report = _progress_cb(progress)
     PdfReader, _ = _load_pypdf()
+    report(0.2, "Lettura dei campi modulo…")
     reader = PdfReader(input_path)
     fields = reader.get_fields()
+    report(1.0, "Completato")
     return {k: v.get("/V", "") for k, v in (fields or {}).items()}
 
 
@@ -495,36 +665,44 @@ def extract_form_data(input_path: str) -> dict:
 # ---------------------------------------------------------------------------
 
 def protect_pdf(input_path: str, output_path: str,
-                user_password: str, owner_password: str = None) -> str:
+                user_password: str, owner_password: str = None,
+                progress=None) -> str:
+    report = _progress_cb(progress)
     PdfReader, PdfWriter = _load_pypdf()
     reader = PdfReader(input_path)
     writer = PdfWriter()
-    for page in reader.pages:
+    total = len(reader.pages) or 1
+    for i, page in enumerate(reader.pages):
         writer.add_page(page)
+        report(_WORK_SHARE * 0.8 * (i + 1) / total, f"Pagina {i + 1} di {total}")
+    report(_WORK_SHARE * 0.9, "Cifratura del documento…")
     writer.encrypt(user_password=user_password,
                    owner_password=owner_password or user_password,
                    use_128bit=True)
-    with open(output_path, "wb") as f:
-        writer.write(f)
+    _write_pdf(writer, output_path, report)
     return output_path
 
 
-def unlock_pdf(input_path: str, output_path: str, password: str) -> str:
+def unlock_pdf(input_path: str, output_path: str, password: str, progress=None) -> str:
+    report = _progress_cb(progress)
     PdfReader, PdfWriter = _load_pypdf()
+    report(0.05, "Apertura del documento protetto…")
     reader = PdfReader(input_path)
     if reader.is_encrypted:
         if not reader.decrypt(password):
             raise ValueError("Password errata.")
     writer = PdfWriter()
-    for page in reader.pages:
+    total = len(reader.pages) or 1
+    for i, page in enumerate(reader.pages):
         writer.add_page(page)
-    with open(output_path, "wb") as f:
-        writer.write(f)
+        report(_WORK_SHARE * (i + 1) / total, f"Pagina {i + 1} di {total}")
+    _write_pdf(writer, output_path, report)
     return output_path
 
 
-def redact_pdf(input_path: str, output_path: str, search_text: str) -> str:
+def redact_pdf(input_path: str, output_path: str, search_text: str, progress=None) -> str:
     """Black-box redaction: draw black rectangles over matching text."""
+    report = _progress_cb(progress)
     try:
         import pdfplumber
     except ImportError:
@@ -535,8 +713,10 @@ def redact_pdf(input_path: str, output_path: str, search_text: str) -> str:
 
     reader = PdfReader(input_path)
     writer = PdfWriter()
+    hits = 0
 
     with pdfplumber.open(input_path) as pdf:
+        total = min(len(pdf.pages), len(reader.pages)) or 1
         for page_idx, (plumber_page, pypdf_page) in enumerate(zip(pdf.pages, reader.pages)):
             box = pypdf_page.mediabox
             pw = float(box.width)
@@ -544,6 +724,7 @@ def redact_pdf(input_path: str, output_path: str, search_text: str) -> str:
             words = plumber_page.extract_words()
             matches = [w for w in words if search_text.lower() in w["text"].lower()]
             if matches:
+                hits += len(matches)
                 packet = io.BytesIO()
                 c = canvas_mod.Canvas(packet, pagesize=(pw, ph))
                 c.setFillColor(black)
@@ -558,24 +739,31 @@ def redact_pdf(input_path: str, output_path: str, search_text: str) -> str:
                 overlay = PdfReader(packet).pages[0]
                 pypdf_page.merge_page(overlay)
             writer.add_page(pypdf_page)
+            report(_WORK_SHARE * (page_idx + 1) / total,
+                   f"Pagina {page_idx + 1} di {total} — {hits} occorrenze oscurate")
 
-    with open(output_path, "wb") as f:
-        writer.write(f)
+    _write_pdf(writer, output_path, report)
     return output_path
 
 
-def compare_pdfs(path1: str, path2: str) -> dict:
+def compare_pdfs(path1: str, path2: str, progress=None) -> dict:
     """Return a dict with page counts and differing page indices (text-based)."""
+    report = _progress_cb(progress)
     PdfReader, _ = _load_pypdf()
+    report(0.02, "Apertura dei due documenti…")
     r1 = PdfReader(path1)
     r2 = PdfReader(path2)
     n1, n2 = len(r1.pages), len(r2.pages)
     diffs = []
+    total = min(n1, n2) or 1
     for i in range(min(n1, n2)):
         t1 = r1.pages[i].extract_text() or ""
         t2 = r2.pages[i].extract_text() or ""
         if t1.strip() != t2.strip():
             diffs.append(i + 1)
+        report((i + 1) / total,
+               f"Pagina {i + 1} di {total} — {len(diffs)} differenze")
+    report(1.0, "Completato")
     return {
         "pages_a": n1,
         "pages_b": n2,
@@ -586,15 +774,18 @@ def compare_pdfs(path1: str, path2: str) -> dict:
 
 def sign_pdf(input_path: str, output_path: str, sig_image_path: str,
              page: int = 1, x: float = 50, y: float = 50,
-             width: float = 150, height: float = 50) -> str:
+             width: float = 150, height: float = 50, progress=None) -> str:
     """Stamp a signature image onto the specified page (visual signature)."""
+    report = _progress_cb(progress)
     PdfReader, PdfWriter = _load_pypdf()
     canvas_mod, _ = _load_reportlab()
     reader = PdfReader(input_path)
     writer = PdfWriter()
     target_idx = page - 1
+    total = len(reader.pages) or 1
     for i, pdf_page in enumerate(reader.pages):
         if i == target_idx:
+            report(_WORK_SHARE * (i + 1) / total, f"Apposizione firma su pagina {page}")
             box = pdf_page.mediabox
             pw = float(box.width)
             ph = float(box.height)
@@ -605,7 +796,8 @@ def sign_pdf(input_path: str, output_path: str, sig_image_path: str,
             packet.seek(0)
             overlay = PdfReader(packet).pages[0]
             pdf_page.merge_page(overlay)
+        else:
+            report(_WORK_SHARE * (i + 1) / total, f"Pagina {i + 1} di {total}")
         writer.add_page(pdf_page)
-    with open(output_path, "wb") as f:
-        writer.write(f)
+    _write_pdf(writer, output_path, report)
     return output_path

@@ -21,6 +21,9 @@ A fully offline, cross-platform PDF toolbox with a dark-themed GUI — covering 
 
 Everything runs **locally** — no files are uploaded anywhere.
 
+Every operation reports live progress in the status bar — a percentage, a determinate
+progress bar, and the current step (e.g. *"Compressione in corso (42%) › Pagina 52 di 120 compressa"*).
+
 ---
 
 ## Project Structure
