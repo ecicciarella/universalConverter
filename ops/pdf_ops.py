@@ -9,6 +9,7 @@ import os
 import io
 import shutil
 import tempfile
+import zlib
 from pathlib import Path
 
 
@@ -190,8 +191,163 @@ def images_to_pdf(image_paths: list, output_path: str, progress=None) -> str:
 # OPTIMIZE
 # ---------------------------------------------------------------------------
 
-def compress_pdf(input_path: str, output_path: str, progress=None) -> str:
+# Compression presets: (max DPI for embedded images, JPEG quality).
+COMPRESSION_LEVELS = {
+    "leggera":     (200, 85),
+    "consigliata": (144, 72),
+    "massima":     (96, 50),
+}
+
+# Codecs left untouched: bilevel scans (JBIG2/CCITT) and JPEG2000 are already
+# well compressed for their content and would only grow as baseline JPEG.
+_KEEP_CODECS = {"/JBIG2Decode", "/CCITTFaxDecode", "/JPXDecode"}
+
+
+def _load_pikepdf():
+    try:
+        import pikepdf
+        return pikepdf
+    except ImportError:
+        return None
+
+
+def _stream_filters(obj) -> set:
+    import pikepdf
+    filt = obj.get("/Filter")
+    if filt is None:
+        return set()
+    if isinstance(filt, pikepdf.Array):
+        return {str(x) for x in filt}
+    return {str(filt)}
+
+
+def _longest_page_inches(pdf) -> float:
+    """Longest page edge in inches — the cap for how many pixels an image needs."""
+    try:
+        box = pdf.pages[0].MediaBox
+        w = abs(float(box[2]) - float(box[0])) / 72.0
+        h = abs(float(box[3]) - float(box[1])) / 72.0
+        return max(w, h) or 11.0
+    except Exception:
+        return 11.0
+
+
+def _soft_mask_ids(pdf) -> set:
+    """Ids of images used as transparency masks, which must stay lossless."""
+    import pikepdf
+    masks = set()
+    for obj in pdf.objects:
+        if not isinstance(obj, (pikepdf.Stream, pikepdf.Dictionary)):
+            continue
+        for key in ("/SMask", "/Mask"):
+            try:
+                ref = obj.get(key)
+            except Exception:
+                continue
+            if isinstance(ref, pikepdf.Stream):
+                masks.add(ref.objgen)
+    return masks
+
+
+def _recompress_image(obj, max_side: int, quality: int, is_mask: bool) -> int:
+    """Downsample and re-encode one image XObject in place; returns bytes saved."""
+    import pikepdf
+    from PIL import Image
+    try:
+        original = len(obj.read_raw_bytes())
+    except Exception:
+        return 0
+    # Icons and hairlines cost more in JPEG headers than they save.
+    if original < 4096:
+        return 0
+    if _stream_filters(obj) & _KEEP_CODECS or int(obj.get("/BitsPerComponent", 8)) == 1:
+        return 0
+    try:
+        pil = pikepdf.PdfImage(obj).as_pil_image()
+    except Exception:
+        return 0
+
+    w, h = pil.size
+    scale = min(1.0, max_side / max(w, h))
+    if scale < 1.0:
+        pil = pil.resize((max(1, int(w * scale)), max(1, int(h * scale))), Image.LANCZOS)
+
+    if is_mask:
+        # JPEG ringing on a soft mask shows up as a halo around the shape it
+        # cuts out, so masks are only downsampled, never re-encoded lossily.
+        if pil.mode != "L":
+            pil = pil.convert("L")
+        data = zlib.compress(pil.tobytes(), 9)
+        new_filter = pikepdf.Name("/FlateDecode")
+        colorspace = pikepdf.Name("/DeviceGray")
+    else:
+        mode = "L" if pil.mode in ("1", "L", "LA") else "RGB"
+        if pil.mode != mode:
+            pil = pil.convert(mode)
+        buf = io.BytesIO()
+        pil.save(buf, "JPEG", quality=quality, optimize=True, progressive=True)
+        data = buf.getvalue()
+        new_filter = pikepdf.Name("/DCTDecode")
+        colorspace = pikepdf.Name("/DeviceGray" if mode == "L" else "/DeviceRGB")
+
+    if len(data) >= original:
+        return 0
+    obj.write(data, filter=new_filter)
+    obj.Width, obj.Height = pil.size
+    obj.ColorSpace = colorspace
+    obj.BitsPerComponent = 8
+    for key in ("/DecodeParms", "/Decode"):
+        if key in obj:
+            del obj[key]
+    return original - len(data)
+
+
+def compress_pdf(input_path: str, output_path: str,
+                 level: str = "consigliata", progress=None) -> str:
+    """Shrink a PDF by downsampling and re-encoding the images it embeds.
+
+    In slide decks and scanned documents almost all the weight sits in images,
+    not in the content streams, so recompressing the streams alone barely moves
+    the file size. level is a key of COMPRESSION_LEVELS.
+    """
     report = _progress_cb(progress)
+    pikepdf = _load_pikepdf()
+    if pikepdf is None:
+        return _compress_streams_only(input_path, output_path, report)
+
+    dpi, quality = COMPRESSION_LEVELS.get(level, COMPRESSION_LEVELS["consigliata"])
+    report(0.02, "Apertura del documento…")
+    pdf = pikepdf.open(input_path)
+    try:
+        max_side = int(_longest_page_inches(pdf) * dpi)
+        report(0.04, "Analisi delle immagini…")
+        masks = _soft_mask_ids(pdf)
+        # Walking every object rather than page.images also reaches the images
+        # nested inside form XObjects, which is where most of them hide.
+        images = [o for o in pdf.objects
+                  if isinstance(o, pikepdf.Stream) and str(o.get("/Subtype", "")) == "/Image"]
+
+        total = len(images)
+        saved = 0
+        for i, obj in enumerate(images):
+            report(0.06 + 0.80 * i / (total or 1),
+                   f"Immagine {i + 1} di {total} — {saved / 1e6:.1f} MB risparmiati")
+            saved += _recompress_image(obj, max_side, quality, obj.objgen in masks)
+
+        report(0.88, "Rimozione delle risorse inutilizzate…")
+        pdf.remove_unreferenced_resources()
+        report(0.92, "Scrittura del file di output…")
+        pdf.save(output_path, compress_streams=True, recompress_flate=True,
+                 object_stream_mode=pikepdf.ObjectStreamMode.generate,
+                 min_version="1.5")
+    finally:
+        pdf.close()
+    report(1.0, "Completato")
+    return output_path
+
+
+def _compress_streams_only(input_path: str, output_path: str, report) -> str:
+    """Fallback without pikepdf: recompress content streams, leaving images alone."""
     PdfReader, PdfWriter = _load_pypdf()
     reader = PdfReader(input_path)
     writer = PdfWriter()

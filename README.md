@@ -59,6 +59,7 @@ universalConverter/
 | Package | Purpose |
 |---|---|
 | `pypdf` | Page manipulation, encryption, metadata |
+| `pikepdf` | Image recompression and object repacking for Compress PDF |
 | `reportlab` | PDF generation, overlays, watermarks, page numbers |
 | `Pillow` | Image handling |
 | `python-docx` | Read/write Word documents |
@@ -173,6 +174,7 @@ Output will be `dist/UniversalPDFConverter.app`. (PyInstaller cannot cross-compi
 
 - **Merge PDF / Images to PDF / Scan to PDF**: add files in any order, then reorder them by dragging items in the list or with the ↑/↓ buttons before merging
 - **Images to PDF**: merges multiple images (JPG, PNG, BMP, TIFF, WEBP) into a single PDF — one page per image, transparency is handled automatically
+- **Compress PDF**: most of a PDF's weight is its embedded images, so compression downsamples and re-encodes them — *Qualità alta* caps images at 200 DPI, *Consigliata* at 144 DPI, *Massima compressione* at 96 DPI. Transparency masks are only downsampled, never re-encoded lossily, and bilevel scans (JBIG2/CCITT) are left untouched. On an 836-page slide deck the three levels give roughly −41%, −49% and −57%. Without `pikepdf` installed it falls back to recompressing content streams only, which barely shrinks image-heavy files.
 - **Split PDF**: set *pages per file* to `1` to extract every page as a separate PDF
 - **OCR PDF**: set the language field to match your document (e.g. `ita`, `eng`, `ita+eng`)
 - **Watermark**: opacity `0.15`–`0.3` gives a subtle result; `45°` angle is the classic diagonal

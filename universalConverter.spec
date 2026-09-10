@@ -43,6 +43,9 @@ hidden = [
     'pypdf._crypt_providers',
     'pypdf._encryption',
     'pypdf.filters',
+    # pikepdf/QPDF — image recompression in Compress PDF
+    'pikepdf',
+    'pikepdf._core',
     # reportlab
     'reportlab',
     'reportlab.pdfgen',
