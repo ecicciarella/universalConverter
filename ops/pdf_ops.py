@@ -331,7 +331,7 @@ def compress_pdf(input_path: str, output_path: str,
         saved = 0
         for i, obj in enumerate(images):
             report(0.06 + 0.80 * i / (total or 1),
-                   f"Immagine {i + 1} di {total} — {saved / 1e6:.1f} MB risparmiati")
+                   f"Immagine {i + 1} di {total} — {saved / (1 << 20):.1f} MB risparmiati")
             saved += _recompress_image(obj, max_side, quality, obj.objgen in masks)
 
         report(0.88, "Rimozione delle risorse inutilizzate…")

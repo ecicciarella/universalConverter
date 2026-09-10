@@ -60,7 +60,9 @@ class CompressPanel(BasePanel):
     def _report(self, src, out):
         before, after = os.path.getsize(src), os.path.getsize(out)
         pct = 100 - 100 * after / before if before else 0
-        summary = f"Da {before / 1e6:.1f} MB a {after / 1e6:.1f} MB ({pct:.0f}% in meno)"
+        # MiB, to match the sizes Windows and macOS show in their file properties
+        mb = 1 << 20
+        summary = f"Da {before / mb:.1f} MB a {after / mb:.1f} MB ({pct:.0f}% in meno)"
         self.status.set(summary)
         messagebox.showinfo("Fatto", f"{summary}\n\n{out}")
 
